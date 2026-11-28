@@ -1,0 +1,239 @@
+@import "tailwindcss";
+
+/* Class-based dark mode: <html class="dark">. Toggled by ThemeContext. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ------------------------------------------------------------------
+   HypeWise design tokens
+   1. Static brand palette and motion       -> @theme
+   2. Semantic tokens (switch per theme)    -> :root / .dark, exposed via @theme inline
+   ------------------------------------------------------------------ */
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+
+  /* Brand palette */
+  --color-brand-deep: #101f3c;
+  --color-brand-navy: #174b87;
+  --color-brand-electric: #2878e8;
+  --color-brand-ice: #eaf2ff;
+  /* Tuned shades of the brand blues, used where text must meet WCAG AA contrast */
+  --color-brand-electric-600: #1f67d2;
+  --color-brand-electric-700: #1a56b0;
+  --color-brand-ice-200: #d6e6ff;
+
+  --shadow-card: 0 1px 2px rgb(16 31 60 / 0.05), 0 10px 28px -12px rgb(16 31 60 / 0.14);
+  --shadow-pop: 0 20px 50px -14px rgb(16 31 60 / 0.38);
+  --shadow-button: inset 0 1px 0 rgb(255 255 255 / 0.18), 0 8px 18px -8px rgb(31 103 210 / 0.75);
+
+  --animate-fade-in: fade-in 160ms ease-out both;
+  --animate-scale-in: scale-in 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  --animate-slide-in-left: slide-in-left 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  --animate-slide-up: slide-up 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  --animate-shimmer: shimmer 1.8s linear infinite;
+  --animate-float: float 8s ease-in-out infinite;
+  --animate-dash: dash 6s linear infinite;
+
+  @keyframes fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes scale-in {
+    from { opacity: 0; transform: translateY(8px) scale(0.97); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes slide-in-left {
+    from { transform: translateX(-100%); }
+    to { transform: none; }
+  }
+  @keyframes slide-up {
+    from { opacity: 0; transform: translateY(12px); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes shimmer {
+    from { background-position: 200% 0; }
+    to { background-position: -200% 0; }
+  }
+  @keyframes float {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-10px); }
+  }
+  @keyframes dash {
+    to { stroke-dashoffset: -56; }
+  }
+}
+
+/* Expose the semantic variables as utilities (bg-surface, text-ink, border-line ...).
+   "inline" keeps them as live var() references so the .dark overrides apply. */
+@theme inline {
+  --color-app: var(--app);
+  --color-surface: var(--surface);
+  --color-surface-muted: var(--surface-muted);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-ink-muted: var(--ink-muted);
+  --color-ink-subtle: var(--ink-subtle);
+  --color-accent: var(--accent);
+  --color-accent-strong: var(--accent-strong);
+  --color-accent-strong-hover: var(--accent-strong-hover);
+  --color-accent-soft: var(--accent-soft);
+  --color-on-accent: var(--on-accent);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  --color-overlay: var(--overlay);
+}
+
+:root {
+  color-scheme: light;
+  --app: #f4f7fc;
+  --surface: #ffffff;
+  --surface-muted: #eef3fb;
+  --line: #dce4f2;
+  --line-strong: #c4d0e6;
+  --ink: #101f3c;
+  --ink-muted: #52627f;
+  --ink-subtle: #66758f;
+  --accent: #1f67d2;
+  --accent-strong: #1f67d2;
+  --accent-strong-hover: #1a56b0;
+  --accent-soft: #eaf2ff;
+  --on-accent: #ffffff;
+  --success: #15803d;
+  --warning: #b45309;
+  --danger: #c0263a;
+  --overlay: rgb(16 31 60 / 0.5);
+}
+
+.dark {
+  color-scheme: dark;
+  --app: #101f3c;
+  --surface: #1a2d4c;
+  --surface-muted: #152644;
+  --line: #2a4166;
+  --line-strong: #3b5682;
+  --ink: #eaf2ff;
+  --ink-muted: #a9b8d3;
+  --ink-subtle: #8497b8;
+  --accent: #6fa4ff;
+  --accent-strong: #2371e3;
+  --accent-strong-hover: #1c62c9;
+  --accent-soft: #1e3a68;
+  --on-accent: #ffffff;
+  --success: #4ade80;
+  --warning: #fbbf24;
+  --danger: #f87171;
+  --overlay: rgb(5 12 28 / 0.7);
+}
+
+/* ------------------------------------------------------------------
+   Base
+   ------------------------------------------------------------------ */
+
+@layer base {
+  html {
+    scroll-padding-top: 5rem;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    margin: 0;
+    background-color: var(--app);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1, h2, h3, h4 {
+    letter-spacing: -0.02em;
+  }
+
+  ::selection {
+    background: rgb(40 120 232 / 0.3);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-brand-electric);
+    outline-offset: 2px;
+  }
+
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  [role="switch"],
+  summary {
+    cursor: pointer;
+  }
+}
+
+/* ------------------------------------------------------------------
+   Brand surfaces and effects
+   ------------------------------------------------------------------ */
+
+@layer components {
+  .bg-hero {
+    background:
+      radial-gradient(56rem 28rem at 88% -8%, rgb(40 120 232 / 0.18), transparent 62%),
+      radial-gradient(40rem 24rem at 0% 0%, rgb(23 75 135 / 0.1), transparent 62%),
+      linear-gradient(180deg, #eaf2ff 0%, var(--app) 88%);
+  }
+  .dark .bg-hero {
+    background:
+      radial-gradient(56rem 28rem at 88% -8%, rgb(40 120 232 / 0.3), transparent 62%),
+      radial-gradient(40rem 24rem at 0% 0%, rgb(23 75 135 / 0.5), transparent 62%),
+      linear-gradient(180deg, #0b172e 0%, var(--app) 88%);
+  }
+
+  /* Deep navy brand band: identical in both themes by design */
+  .bg-cta {
+    background:
+      radial-gradient(40rem 20rem at 100% 0%, rgb(40 120 232 / 0.55), transparent 65%),
+      linear-gradient(135deg, #101f3c 0%, #174b87 100%);
+  }
+
+  .bg-dots {
+    background-image: radial-gradient(rgb(23 75 135 / 0.2) 1px, transparent 1.4px);
+    background-size: 22px 22px;
+  }
+  .dark .bg-dots {
+    background-image: radial-gradient(rgb(150 190 255 / 0.14) 1px, transparent 1.4px);
+  }
+
+  .mask-fade {
+    -webkit-mask-image: radial-gradient(ellipse at 70% 30%, #000 10%, transparent 72%);
+    mask-image: radial-gradient(ellipse at 70% 30%, #000 10%, transparent 72%);
+  }
+
+  .text-gradient {
+    background-image: linear-gradient(95deg, var(--color-brand-navy) 0%, var(--color-brand-electric) 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .dark .text-gradient {
+    background-image: linear-gradient(95deg, #8dbbff 0%, #5b9bff 100%);
+  }
+
+  .skeleton {
+    background-color: var(--surface-muted);
+    background-image: linear-gradient(90deg, transparent 0%, rgb(255 255 255 / 0.55) 50%, transparent 100%);
+    background-size: 200% 100%;
+    animation: var(--animate-shimmer);
+  }
+  .dark .skeleton {
+    background-image: linear-gradient(90deg, transparent 0%, rgb(255 255 255 / 0.07) 50%, transparent 100%);
+  }
+}
+
+/* Respect the user's motion preference everywhere */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

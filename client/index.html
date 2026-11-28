@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>HypeWise — Connect. Collaborate. Grow.</title>
+    <meta
+      name="description"
+      content="HypeWise is a professional networking platform for building meaningful connections, collaborating with peers and growing your career."
+    />
+    <meta name="theme-color" content="#f4f7fc" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <!--
+      Applies the saved (or system) theme before first paint so there is no
+      light/dark flash on load. Keep the storage key in sync with
+      src/context/ThemeContext.tsx. If a Content-Security-Policy is added in
+      production, this inline script needs a nonce or hash.
+    -->
+    <script>
+      (function () {
+        try {
+          var stored = localStorage.getItem('hypewise-theme');
+          var dark =
+            stored === 'dark' ||
+            (stored !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          var root = document.documentElement;
+          if (dark) root.classList.add('dark');
+          root.style.colorScheme = dark ? 'dark' : 'light';
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', dark ? '#101f3c' : '#f4f7fc');
+        } catch (e) {
+          /* storage unavailable: fall back to the light theme */
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

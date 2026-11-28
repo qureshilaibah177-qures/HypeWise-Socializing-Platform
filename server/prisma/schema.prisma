@@ -1,0 +1,326 @@
+// HypeWise database schema (SQL Server via Prisma 7).
+//
+// SQL Server constraints observed here (see docs/ARCHITECTURE.md section 2.3):
+//  - no native enums or scalar lists: closed sets are plain columns validated in code
+//  - referential actions are Cascade / NoAction only (Restrict is unsupported)
+//  - one NULL per UNIQUE index: no nullable unique columns exist in this schema
+//  - the connection URL lives in prisma.config.ts (Prisma 7), not in this file
+
+generator client {
+  provider               = "prisma-client"
+  output                 = "../src/generated/prisma"
+  moduleFormat           = "esm"
+  generatedFileExtension = "ts"
+  importFileExtension    = "js"
+}
+
+datasource db {
+  provider = "sqlserver"
+}
+
+model User {
+  id           String   @id @default(dbgenerated("NEWSEQUENTIALID()")) @db.UniqueIdentifier
+  /// Always stored lower-cased and trimmed by the application.
+  email        String   @unique @db.NVarChar(254)
+  /// Generated from the name at registration; lower-case letters, digits and hyphens.
+  username     String   @unique @db.NVarChar(30)
+  /// bcrypt hash only. The plain-text password is never stored or logged.
+  passwordHash String   @db.VarChar(100)
+  firstName    String   @db.NVarChar(50)
+  lastName     String   @db.NVarChar(50)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  /// Profile fields (Phase 3). All optional: existing rows keep working with NULLs.
+  bio             String?   @db.NVarChar(500)
+  location        String?   @db.NVarChar(100)
+  website         String?   @db.NVarChar(200)
+  /// Set when an image is stored, NULL when it is removed. Doubles as the cache-busting version in the image URL.
+  avatarUpdatedAt DateTime?
+  coverUpdatedAt  DateTime?
+
+  refreshTokens RefreshToken[]
+  images        UserImage[]
+  /// Rows where this user is the follower (people this user follows).
+  following     Follow[]      @relation("Follower")
+  /// Rows where this user is being followed.
+  followers     Follow[]      @relation("Followed")
+
+  /// Phase 4: posts, likes and comments written by this user.
+  posts      Post[]
+  postLikes  PostLike[]
+  comments   Comment[]
+  /// Phase 5: images this user uploaded for posts (attached or still pending).
+  postImages PostImage[]
+
+  /// Phase 6: notifications addressed to this user, and notifications this user caused.
+  notificationsReceived Notification[] @relation("NotificationRecipient")
+  notificationsSent     Notification[] @relation("NotificationActor")
+
+  /// Phase 7: the conversations this user is in (a pair is stored once, with the smaller id as A) and the messages they wrote.
+  conversationsAsA Conversation[] @relation("ConversationA")
+  conversationsAsB Conversation[] @relation("ConversationB")
+  messagesSent     Message[]
+
+  /// Phase 8: stories this user posted and the stories this user has viewed.
+  stories    Story[]
+  storyViews StoryView[]
+}
+
+/// One row per issued refresh token. Tokens rotate on every use; all tokens that descend from one
+/// sign-in share a `familyId`, so reuse of a retired token can revoke the whole session.
+model RefreshToken {
+  id           String    @id @default(dbgenerated("NEWSEQUENTIALID()")) @db.UniqueIdentifier
+  userId       String    @db.UniqueIdentifier
+  familyId     String    @db.UniqueIdentifier
+  /// SHA-256 (hex) of the token. The token itself is never stored.
+  tokenHash    String    @unique @db.Char(64)
+  /// false = "do not remember me": browser-session cookie and a shorter server-side lifetime.
+  persistent   Boolean   @default(false)
+  expiresAt    DateTime
+  createdAt    DateTime  @default(now())
+  revokedAt    DateTime?
+  /// Set when this token was retired by rotation (as opposed to logout or family revocation).
+  replacedById String?   @db.UniqueIdentifier
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([userId])
+  @@index([familyId])
+  @@index([expiresAt])
+}
+
+/// Profile picture or cover image, stored in the database so no file path is ever exposed.
+/// At most one row per user and kind.
+model UserImage {
+  id          String   @id @default(dbgenerated("NEWSEQUENTIALID()")) @db.UniqueIdentifier
+  userId      String   @db.UniqueIdentifier
+  /// "avatar" or "cover" (a plain column: SQL Server has no native enums).
+  kind        String   @db.VarChar(10)
+  /// image/jpeg, image/png or image/webp; verified against the file's magic bytes before saving.
+  contentType String   @db.VarChar(30)
+  data        Bytes
+  sizeBytes   Int
+  updatedAt   DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([userId, kind])
+}
+
+/// "followerId follows followingId". The composite primary key makes duplicates impossible, and the
+/// follower/following counts are derived from these rows, so they can never drift out of sync.
+/// SQL Server allows only one cascading path per table, so only the follower side cascades.
+/// Deleting a user therefore needs that user's incoming follow rows removed first (no account deletion exists yet).
+model Follow {
+  followerId  String   @db.UniqueIdentifier
+  followingId String   @db.UniqueIdentifier
+  createdAt   DateTime @default(now())
+
+  follower  User @relation("Follower", fields: [followerId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  following User @relation("Followed", fields: [followingId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([followerId, followingId])
+  @@index([followingId, createdAt])
+  @@index([followerId, createdAt])
+}
+
+/// A text post (Phase 4). Like and comment counts are derived from rows, never stored, so they cannot drift.
+/// `updatedAt` is NOT @updatedAt: the repository sets it equal to `createdAt` on insert and to "now" on edit,
+/// so "Edited" is exactly `updatedAt <> createdAt`.
+/// SQL Server allows one cascade path per table: the author link is NoAction (no account deletion exists yet).
+model Post {
+  id        String   @id @default(dbgenerated("NEWSEQUENTIALID()")) @db.UniqueIdentifier
+  authorId  String   @db.UniqueIdentifier
+  content   String   @db.NVarChar(2000)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now())
+
+  author User       @relation(fields: [authorId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  likes    PostLike[]
+  comments Comment[]
+  /// Phase 5: attached images, ordered by PostImage.position.
+  images   PostImage[]
+  /// Phase 6: notifications about this post (likes, comments). They go away with the post.
+  notifications Notification[]
+
+  @@index([authorId, createdAt, id])
+  @@index([createdAt, id])
+}
+
+/// "userId likes postId". The unique pair makes a duplicate like impossible, even under concurrent requests.
+/// Deleting a post removes its likes (cascade through the post; the user side is NoAction).
+model PostLike {
+  id        String   @id @default(dbgenerated("NEWSEQUENTIALID()")) @db.UniqueIdentifier
+  postId    String   @db.UniqueIdentifier
+  userId    String   @db.UniqueIdentifier
+  createdAt DateTime @default(now())
+
+  post Post @relation(fields: [postId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  user User @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([postId, userId])
+  @@index([userId])
+}
+
+model Comment {
+  id        String   @id @default(dbgenerated("NEWSEQUENTIALID()")) @db.UniqueIdentifier
+  postId    String   @db.UniqueIdentifier
+  authorId  String   @db.UniqueIdentifier
+  content   String   @db.NVarChar(1000)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now())
+
+  post   Post @relation(fields: [postId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  author User @relation(fields: [authorId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([postId, createdAt, id])
+  @@index([authorId])
+}
+
+/// An image for a post (Phase 5), stored in the database like profile images: deleting a post deletes its images,
+/// there are no files on disk and no paths to leak. An upload is "pending" (postId NULL, owned by its uploader) until a
+/// post claims it; one row can belong to at most one post because postId is a single column.
+/// The id is random (NEWID), not sequential, so ids cannot be guessed; downloads also need a signed, expiring URL.
+/// SQL Server allows one cascade path per table: the post link cascades, the owner link is NoAction.
+model PostImage {
+  id          String   @id @default(dbgenerated("NEWID()")) @db.UniqueIdentifier
+  postId      String?  @db.UniqueIdentifier
+  ownerId     String   @db.UniqueIdentifier
+  /// Display order within the post, starting at 0.
+  position    Int      @default(0)
+  /// image/jpeg, image/png or image/webp; verified against the file's leading bytes before saving.
+  contentType String   @db.VarChar(30)
+  data        Bytes
+  sizeBytes   Int
+  createdAt   DateTime @default(now())
+
+  post  Post? @relation(fields: [postId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  owner User  @relation(fields: [ownerId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  /// Phase 8: set when the image belongs to a story (the foreign key lives on Story; this table is unchanged).
+  story Story?
+
+  @@index([postId, position])
+  @@index([ownerId, createdAt])
+}
+
+/// An in-app notification (Phase 6): `actorId` did `type` to something of `recipientId`. Types: POST_LIKE, POST_COMMENT
+/// and FOLLOW (a plain string, validated in code, because SQL Server has no native enums in Prisma).
+///
+/// SQL Server allows only one cascade path to a table. The only cascading parents of this table are User (through
+/// recipientId) and Post (through postId); Post is NOT reachable from User by cascade (Post.authorId is NoAction), so
+/// each parent has exactly one path. The actor link is NoAction (a second User cascade would be a second path).
+/// commentId is a plain column with no foreign key: Comment is deleted by cascade from Post, so a foreign key from here
+/// to Comment would be a second cascade path from Post. A removed comment leaves the notification valid (it links to the post).
+///
+/// dedupeKey is unique and never NULL (SQL Server unique indexes treat NULL as a value): like:<postId>:<actorId>,
+/// follow:<recipientId>:<actorId> or comment:<commentId>. It makes a repeated like or follow notify only once, even
+/// after the first notification was read, and makes simultaneous duplicates impossible.
+model Notification {
+  id          String    @id @default(dbgenerated("NEWID()")) @db.UniqueIdentifier
+  recipientId String    @db.UniqueIdentifier
+  actorId     String    @db.UniqueIdentifier
+  type        String    @db.VarChar(20)
+  postId      String?   @db.UniqueIdentifier
+  commentId   String?   @db.UniqueIdentifier
+  dedupeKey   String    @unique @db.VarChar(100)
+  createdAt   DateTime  @default(now())
+  /// NULL while unread.
+  readAt      DateTime?
+
+  recipient User  @relation("NotificationRecipient", fields: [recipientId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  actor     User  @relation("NotificationActor", fields: [actorId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  post      Post? @relation(fields: [postId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([recipientId, createdAt, id])
+  @@index([recipientId, readAt])
+}
+
+/// A private one-to-one conversation (Phase 7). The pair is stored once: `userAId` is always the smaller id (compared as
+/// lower-case text by the application), so the unique pair makes a second conversation between the same two people impossible,
+/// even when both start one at the same moment.
+///
+/// Read state is two monotonic counters per participant, never a timestamp and never cleared by sending:
+/// `userAIncoming` counts the messages B has sent to A, `userARead` how many of those A has seen. Unread = Incoming - Read.
+/// Sending raises only the RECIPIENT's Incoming, so replying never touches your own counters: older unread messages stay unread
+/// until you mark the conversation read, and a message that arrives while "mark read" runs stays unread.
+/// `messageCount` hands out each message's `number` (1, 2, 3 ...) inside one UPDATE, so concurrent sends are ordered exactly.
+///
+/// SQL Server allows one cascade path per table: both user links are NoAction (no account deletion exists); only
+/// Message.conversationId cascades.
+model Conversation {
+  id            String   @id @default(dbgenerated("NEWID()")) @db.UniqueIdentifier
+  userAId       String   @db.UniqueIdentifier
+  userBId       String   @db.UniqueIdentifier
+  createdAt     DateTime @default(now())
+  /// Time of the latest message (the creation time until there is one). Orders the conversation list.
+  activityAt    DateTime @default(now())
+  /// Number given to the latest message; 0 = no messages yet (such a conversation is not listed).
+  messageCount  Int      @default(0)
+  userAIncoming Int      @default(0)
+  userBIncoming Int      @default(0)
+  userARead     Int      @default(0)
+  userBRead     Int      @default(0)
+
+  userA    User      @relation("ConversationA", fields: [userAId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  userB    User      @relation("ConversationB", fields: [userBId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  messages Message[]
+
+  @@unique([userAId, userBId])
+  @@index([userAId, activityAt, id])
+  @@index([userBId, activityAt, id])
+}
+
+/// One text message (Phase 7). `number` orders messages inside a conversation (unique per conversation). `clientId` is made by the
+/// sender's browser for each send, so a retry after a dropped connection is recognised and stored once.
+model Message {
+  id             String   @id @default(dbgenerated("NEWID()")) @db.UniqueIdentifier
+  conversationId String   @db.UniqueIdentifier
+  senderId       String   @db.UniqueIdentifier
+  number         Int
+  body           String   @db.NVarChar(2000)
+  clientId       String   @db.UniqueIdentifier
+  createdAt      DateTime @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  sender       User         @relation(fields: [senderId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([conversationId, number])
+  @@unique([senderId, clientId])
+  @@index([conversationId, number])
+}
+
+/// An image story (Phase 8). The picture is an ordinary PostImage uploaded through the Phase 5 route, so there is no second upload
+/// system. A story is active while `expiresAt` is in the future; every read filters on it, so expiry never depends on a cleanup job.
+model Story {
+  id        String   @id @default(dbgenerated("NEWSEQUENTIALID()")) @db.UniqueIdentifier
+  authorId  String   @db.UniqueIdentifier
+  /// One story per image.
+  imageId   String   @unique @db.UniqueIdentifier
+  caption   String?  @db.NVarChar(200)
+  createdAt DateTime @default(now())
+  /// createdAt + 24 hours, set by the application.
+  expiresAt DateTime
+
+  author User        @relation(fields: [authorId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  image  PostImage   @relation(fields: [imageId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  views  StoryView[]
+
+  @@index([authorId, expiresAt])
+  @@index([expiresAt])
+}
+
+/// One row per viewer per story (a repeat view changes nothing). Only the story's owner can read these.
+model StoryView {
+  storyId  String   @db.UniqueIdentifier
+  viewerId String   @db.UniqueIdentifier
+  viewedAt DateTime @default(now())
+
+  story  Story @relation(fields: [storyId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  viewer User  @relation(fields: [viewerId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([storyId, viewerId])
+  @@index([storyId, viewedAt, viewerId])
+  @@index([viewerId])
+}
